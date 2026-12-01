@@ -168,8 +168,12 @@ class SubjectDetailAPIView(RetrieveAPIView):
 
 class SubjectGradesAPIView(APIView):
     def get(self, request, pk):
-        quarter = int(request.query_params.get('quarter', 1))
-        class_group_id = int(request.query_params.get('class_group_id', 0))
+        # Malformed or out-of-range values are a 400, not a ValueError 500.
+        # `class_group_id=0` (or absent) still means every class group.
+        quarter = int_param(request.query_params, 'quarter', 1, 4) or 1
+        class_group_id = int_param(
+            request.query_params, 'class_group_id', 0,
+        ) or 0
         # 404, not DoesNotExist: `Subject.objects` is school-scoped, so a pk
         # belonging to another school simply is not there. Uncaught, that was
         # a 500 on every subject a caller cannot see.
