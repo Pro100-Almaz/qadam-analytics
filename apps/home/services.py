@@ -151,7 +151,7 @@ def compute_child_grades(student):
 
 def get_subject_grades(subject, user, quarter=1, class_group_id=0):
     """Compute grade data for a subject's grades page."""
-    from core.permissions import can_access_subject
+    from core.permissions import can_access_subject, can_modify_lesson
 
     if not can_access_subject(user, subject):
         return None
@@ -160,11 +160,16 @@ def get_subject_grades(subject, user, quarter=1, class_group_id=0):
     if not current_year:
         current_year = AcademicYear.objects.order_by('-year').first()
 
-    offerings = list(
-        SubjectOffering.objects.filter(
-            subject=subject, class_group__academic_year=current_year
-        ).select_related('class_group')
-    ) if current_year else []
+    offerings_qs = SubjectOffering.objects.filter(
+        subject=subject, class_group__academic_year=current_year
+    ).select_related('class_group')
+    # Narrowing the offerings narrows everything derived from them — the
+    # students, the lessons and every count and average — so the whole
+    # response describes the one class group. A class group the subject is
+    # not offered in has no offerings, and gets the empty response below.
+    if class_group_id:
+        offerings_qs = offerings_qs.filter(class_group_id=class_group_id)
+    offerings = list(offerings_qs) if current_year else []
 
     if not offerings:
         return {
@@ -192,14 +197,13 @@ def get_subject_grades(subject, user, quarter=1, class_group_id=0):
 
     total_lessons = list(
         Lesson.objects.filter(offering__in=offerings)
-        .select_related('offering', 'offering__class_group')
+        .select_related(
+            'offering', 'offering__class_group',
+            'offering__class_group__academic_year',
+        )
     )
     quarter_lessons = sorted(
-        [
-            l for l in total_lessons
-            if l.quarter == quarter and
-               (not class_group_id or l.offering.class_group_id == class_group_id)
-         ],
+        [l for l in total_lessons if l.quarter == quarter],
         key=lambda x: x.created_at,
     )
 
@@ -248,13 +252,26 @@ def get_subject_grades(subject, user, quarter=1, class_group_id=0):
     graded = sum(1 for g in total_student_grades.values() if g > 0)
     completion = round((graded / students_count) * 100, 1) if students_count else 0
 
+    # `can_modify_lesson` depends only on the user, the offering and the
+    # quarter, so it is asked once per (offering, quarter), not per lesson.
+    can_edit_by_offering_quarter = {}
+
+    def can_edit(lesson):
+        key = (lesson.offering_id, lesson.quarter)
+        if key not in can_edit_by_offering_quarter:
+            can_edit_by_offering_quarter[key] = bool(
+                can_modify_lesson(user, lesson)
+            )
+        return can_edit_by_offering_quarter[key]
+
     lessons_data = [
         {
             'id': l.id,
             'title': l.title,
             'date': l.date,
             'order': l.order,
-            'class_group_name': str(l.offering.class_group)
+            'class_group_name': str(l.offering.class_group),
+            'can_edit': can_edit(l),
         }
         for l in quarter_lessons
     ]

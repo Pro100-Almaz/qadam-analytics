@@ -20,6 +20,7 @@ from apps.home.models import (
 from apps.home.teaching_assignments import request_can_write
 from apps.authentication.models import Student
 from core.error_messages import ATTENDANCE_ALREADY_RECORDED
+from core.permissions import can_modify_lesson
 from core.serializer_fields import ScopedPrimaryKeyRelatedField
 
 
@@ -138,14 +139,20 @@ class LessonDetailSerializer(serializers.ModelSerializer):
     topics = serializers.SerializerMethodField()
     students = serializers.SerializerMethodField()
     student_grades = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = Lesson
         fields = [
             'id', 'title', 'description', 'date', 'order', 'status',
             'quarter', 'unit', 'offering', 'topics', 'students',
-            'student_grades', 'created_at', 'updated_at',
+            'student_grades', 'can_edit', 'created_at', 'updated_at',
         ]
+
+    def get_can_edit(self, obj) -> bool:
+        """Whether the caller may edit this lesson — the lesson write rule."""
+        request = self.context.get('request')
+        return bool(request and can_modify_lesson(request.user, obj))
 
     def get_topics(self, obj):
         parent_topics = Topic.objects.filter(
@@ -369,6 +376,7 @@ class GradingDataSerializer(serializers.ModelSerializer):
     selected_comments_map = serializers.SerializerMethodField()
     comment_templates = serializers.SerializerMethodField()
     comment_modes = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = Lesson
@@ -377,7 +385,17 @@ class GradingDataSerializer(serializers.ModelSerializer):
             'topics', 'students', 'topic_grade_map',
             'student_grades', 'merged_comment_map',
             'selected_comments_map', 'comment_templates', 'comment_modes',
+            'can_edit',
         ]
+
+    def get_can_edit(self, obj) -> bool:
+        """
+        Whether the caller may submit grades on this lesson: the same
+        `can_modify_lesson` check the POST/PATCH grading handler runs first.
+        The per-student `can_grade_student` check stays on the write path.
+        """
+        request = self.context.get('request')
+        return bool(request and can_modify_lesson(request.user, obj))
 
     def _get_students(self, obj):
         if hasattr(self, '_students_cache'):

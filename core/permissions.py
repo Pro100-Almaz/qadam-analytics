@@ -289,16 +289,15 @@ def can_access_student(user, student):
         from apps.home.models import TeachingAssignment, Enrollment
         try:
             teacher = Teacher.objects.get(user=user)
-            academic_year = AcademicYear.objects.filter(is_active=True).first()
-            homeroom = HomeroomTeacherAssignment.objects.filter(
-                teacher=teacher, class_group__academic_year=academic_year
-            ).first()
-            if homeroom:
+            # A teacher can be homeroom teacher of several classes at once,
+            # so check against every homeroom class, not just the first.
+            homeroom_ids = teacher_homeroom_class_group_ids(teacher)
+            if homeroom_ids:
                 # A student with no active major enrollment in the active year
                 # has no current enrollment at all — unenrolled, graduated, or
                 # only in подгруппы — so there is nothing to compare against.
                 enrollment = student.get_current_enrollment()
-                if enrollment and enrollment.class_group_id == homeroom.class_group_id:
+                if enrollment and enrollment.class_group_id in homeroom_ids:
                     return True
 
             teacher_class_groups = TeachingAssignment.objects.filter(
