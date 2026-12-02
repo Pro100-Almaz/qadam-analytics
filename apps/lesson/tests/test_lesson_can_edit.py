@@ -220,15 +220,18 @@ def test_teacher_cannot_edit_subject_grades_lesson_in_unassigned_quarter(
     assert rows[earlier.id]['can_edit'] is False
 
 
-def test_teacher_cannot_edit_subject_grades_lesson_of_unassigned_offering(
+def test_teacher_does_not_get_subject_grades_lesson_of_unassigned_offering(
     subject_world, authenticated_client,
 ):
+    # Not merely uneditable: a teacher's subject grades list only the
+    # offerings they teach (test_subject_grades_teacher_scope.py).
     rows = subject_grades_rows(
         authenticated_client(subject_world['teacher'].user),
         subject_world['subject'], 2,
     )
 
-    assert rows[subject_world['other_lesson'].id]['can_edit'] is False
+    assert subject_world['other_lesson'].id not in rows
+    assert subject_world['own_lesson'].id in rows
 
 
 def test_teacher_cannot_edit_subject_grades_lesson_in_archived_year(
