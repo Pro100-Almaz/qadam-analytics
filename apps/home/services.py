@@ -151,7 +151,9 @@ def compute_child_grades(student):
 
 def get_subject_grades(subject, user, quarter=1, class_group_id=0):
     """Compute grade data for a subject's grades page."""
-    from core.permissions import can_access_subject, can_modify_lesson
+    from core.permissions import (
+        can_access_subject, can_modify_lesson, is_admin_role, is_teacher_role,
+    )
 
     if not can_access_subject(user, subject):
         return None
@@ -169,6 +171,15 @@ def get_subject_grades(subject, user, quarter=1, class_group_id=0):
     # not offered in has no offerings, and gets the empty response below.
     if class_group_id:
         offerings_qs = offerings_qs.filter(class_group_id=class_group_id)
+    # A teacher sees only the classes they teach — in any quarter, so a class
+    # taught earlier in the year (or taken over later) stays visible — never
+    # the subject's other classes. Narrowed like the class group filter above,
+    # so students, lessons and every average follow.
+    if is_teacher_role(user) and not is_admin_role(user):
+        taught = TeachingAssignment.objects.filter(
+            teacher__user=user, quarter__isnull=False,
+        ).values('offering_id')
+        offerings_qs = offerings_qs.filter(id__in=taught)
     offerings = list(offerings_qs) if current_year else []
 
     if not offerings:

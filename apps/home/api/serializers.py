@@ -420,6 +420,34 @@ class SubjectCreateSerializer(serializers.Serializer):
         return subject
 
 
+def _is_teacher_only(user):
+    """A teacher who is not also acting as admin/supervisor/principal.
+
+    Inside an API request the active role is exactly one, so this is just
+    "the active role is teacher". Outside one it falls back to groups, and
+    an admin who also sits in Teacher keeps the whole-subject view.
+    """
+    from core.permissions import is_admin_role, is_teacher_role
+    return is_teacher_role(user) and not is_admin_role(user)
+
+
+def _teacher_offerings(user, offerings, quarter):
+    """The offerings among `offerings` that `user` teaches.
+
+    With `quarter`, only an assignment in that quarter counts: a teacher who
+    takes 7B from Q3 does not teach it in Q1.
+    """
+    assignments = TeachingAssignment.objects.filter(
+        teacher__user=user,
+        offering__in=offerings,
+        quarter__isnull=False,
+    )
+    if quarter is not None:
+        assignments = assignments.filter(quarter=quarter)
+    taught = set(assignments.values_list('offering_id', flat=True))
+    return [offering for offering in offerings if offering.id in taught]
+
+
 class SubjectDetailSerializer(serializers.ModelSerializer):
     added_by = UserSerializer(read_only=True)
     offerings = serializers.SerializerMethodField()
@@ -450,6 +478,14 @@ class SubjectDetailSerializer(serializers.ModelSerializer):
             ).select_related('class_group')
         ) if current_year else []
 
+        # `primary_teacher` keeps reading the subject's offerings as a whole;
+        # only the counts and the offering list narrow to the caller.
+        all_offerings = offerings
+        quarter = self.context.get('quarter')
+        request = self.context.get('request')
+        if request is not None and _is_teacher_only(request.user):
+            offerings = _teacher_offerings(request.user, offerings, quarter)
+
         student_ids_seen = set()
         students = []
         for offering in offerings:
@@ -466,20 +502,19 @@ class SubjectDetailSerializer(serializers.ModelSerializer):
         # `quarter` (set by SubjectDetailAPIView) narrows the lesson count and
         # the primary teacher to that quarter; offerings and students are
         # year-long and stay as they are.
-        quarter = self.context.get('quarter')
         lessons = Lesson.objects.filter(offering__in=offerings)
         if quarter is not None:
             lessons = lessons.filter(quarter=quarter)
         total_lessons = list(lessons)
 
         primary_teacher = None
-        if offerings and quarter is not None:
-            assignment = offerings[0].teaching_assignments.filter(
+        if all_offerings and quarter is not None:
+            assignment = all_offerings[0].teaching_assignments.filter(
                 role='primary', quarter=quarter,
             ).select_related('teacher').order_by('-id').first()
             primary_teacher = assignment.teacher if assignment else None
-        elif offerings:
-            primary_teacher = offerings[0].get_primary_teacher()
+        elif all_offerings:
+            primary_teacher = all_offerings[0].get_primary_teacher()
 
         self._detail_cache = {
             'offerings': offerings,
