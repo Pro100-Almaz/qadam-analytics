@@ -195,6 +195,7 @@ class CustomUser(SoftDeleteMixin, AbstractUser):
         GROUP_CLUB_MANAGER: 'Club Manager',
     }
 
+    last_seen_at = models.DateTimeField(null=True, blank=True, editable=False)
     phone_number = models.CharField(max_length=20, blank=True, null=True)
     date_of_birth = models.DateField(blank=True, null=True)
     address = models.TextField(blank=True, null=True)

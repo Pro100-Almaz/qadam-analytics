@@ -130,6 +130,13 @@ class StudentListSerializer(serializers.ModelSerializer):
         return None
 
 
+class AdminStudentListSerializer(StudentListSerializer):
+    last_seen_at = serializers.DateTimeField(source='user.last_seen_at', read_only=True)
+
+    class Meta(StudentListSerializer.Meta):
+        fields = [*StudentListSerializer.Meta.fields, 'last_seen_at']
+
+
 class StudentDetailSerializer(serializers.ModelSerializer):
     user = UserSerializer(read_only=True)
     current_class_group = serializers.SerializerMethodField()
@@ -314,6 +321,13 @@ class TeacherListSerializer(serializers.ModelSerializer):
             'id', 'user', 'gender', 'academic_degree',
             'employment_type', 'occupation', 'working_hours',
         ]
+
+
+class AdminTeacherListSerializer(TeacherListSerializer):
+    last_seen_at = serializers.DateTimeField(source='user.last_seen_at', read_only=True)
+
+    class Meta(TeacherListSerializer.Meta):
+        fields = [*TeacherListSerializer.Meta.fields, 'last_seen_at']
 
 
 class TeacherDetailSerializer(serializers.ModelSerializer):

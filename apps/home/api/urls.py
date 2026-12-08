@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.home.api import views
+from apps.home.api.views.parent_directory import ParentDirectory, ParentProfile
 
 app_name = 'home-api'
 
@@ -83,6 +84,9 @@ urlpatterns = [
 
     # Enrollments
     path('enrollments/', views.EnrollmentListAPIView.as_view(), name='enrollment-list'),
+
+    path('parents/', ParentDirectory.as_view(), name='parent-directory'),
+    path('parents/<int:user_id>/', ParentProfile.as_view(), name='parent-profile'),
 
     # Parent self-service
     path('parents/me/children/', views.ParentChildrenListAPIView.as_view(), name='parent-children'),
