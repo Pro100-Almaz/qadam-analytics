@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.home.api import views
+from apps.home.api.views.homeroom_records import HomeroomClassList, HomeroomOfferings, HomeroomRecords
 from apps.home.api.views.parent_directory import ParentDirectory, ParentProfile
 
 app_name = 'home-api'
@@ -205,6 +206,9 @@ urlpatterns = [
     path('teacher/offerings/', views.TeacherOfferingListAPIView.as_view(), name='teacher-offering-list'),
     # GET /api/v1/homeroom/my-class/  the caller's homeroom class: students
     #     with cross-subject grades, and the class's offerings (spec 0012)
+    path('homeroom/my-classes/', HomeroomClassList.as_view(), name='homeroom-classes'),
+    path('homeroom/my-classes/<int:pk>/offerings/', HomeroomOfferings.as_view(), name='homeroom-offerings'),
+    path('homeroom/my-classes/<int:pk>/records/', HomeroomRecords.as_view(), name='homeroom-records'),
     path('homeroom/my-class/', views.HomeroomMyClassAPIView.as_view(), name='homeroom-my-class'),
     path('teacher/psychologist/', views.PsychologistDashboardAPIView.as_view(), name='psychologist-dashboard'),
     path(
