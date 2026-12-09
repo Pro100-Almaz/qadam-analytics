@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.home.api import views
+from apps.home.api.views.teacher_statistics import TeacherStatisticsAPIView
 from apps.home.api.views.homeroom_records import HomeroomClassList, HomeroomOfferings, HomeroomRecords
 from apps.home.api.views.parent_directory import ParentDirectory, ParentProfile
 
@@ -68,6 +69,7 @@ urlpatterns = [
     # Teachers
     path('teachers/', views.TeacherListAPIView.as_view(), name='teacher-list'),
     path('teachers/<int:pk>/', views.TeacherDetailAPIView.as_view(), name='teacher-detail'),
+    path('teachers/<int:pk>/statistics/', TeacherStatisticsAPIView.as_view(), name='teacher-statistics'),
     path('teachers/<int:pk>/update/', views.TeacherProfileUpdateAPIView.as_view(), name='teacher-update'),
     path('parent/teachers/', views.ParentTeacherListAPIView.as_view(), name='parent-teacher-list'),
 
