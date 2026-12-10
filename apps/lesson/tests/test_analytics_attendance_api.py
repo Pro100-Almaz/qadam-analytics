@@ -424,6 +424,7 @@ class TestClassGroupAttendanceOverview:
             pytest.approx(75.0), pytest.approx(50.0), 0.0, None,
         ]
         assert [row['rank'] for row in rows] == [1, 2, 3, None]
+        assert [row['student_user_id'] for row in rows] == [s.user_id for s in cohort['students']]
 
     def test_student_without_rows_still_appears(self, cohort, authenticated_client):
         client = authenticated_client(AdminUserFactory())

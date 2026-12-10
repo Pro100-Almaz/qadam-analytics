@@ -622,6 +622,7 @@ class ClassGroupAttendanceOverviewAPIView(APIView):
         student_blocks = [
             dict(
                 student=student_payload(student),
+                student_user_id=student.user_id,
                 rank=student_rank(per_student[student.id]['attendance_rate']),
                 **per_student[student.id],
             )

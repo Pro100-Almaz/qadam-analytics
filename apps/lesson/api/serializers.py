@@ -1659,6 +1659,7 @@ class OfferingAttendanceHeatmapSerializer(serializers.Serializer):
 
 class StudentAttendanceBlockSerializer(AttendanceCountsSerializer):
     student = AnalyticsStudentSerializer()
+    student_user_id = serializers.IntegerField()
     rank = serializers.IntegerField(
         allow_null=True,
         help_text='1-based, best first; ties share. null for a student with no rows.',
