@@ -55,7 +55,7 @@ class AssignmentCategoryAdmin(TranslationAdmin):
     TranslationAdmin shows one field per language, and translation.py makes
     all of them required.
     """
-    list_display = ("name_en", "name_ru", "name_kk", "code", "assignment_count", "is_system")
+    list_display = ("name_en", "name_ru", "name_kk", "code", "fulfillment_threshold_percent", "assignment_count", "is_system")
     search_fields = ("name_en", "name_ru", "name_kk", "code")
     ordering = ("name_en",)
 

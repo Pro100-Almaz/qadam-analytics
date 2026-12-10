@@ -45,6 +45,23 @@ def homework_category():
     return AssignmentCategoryFactory(code=AssignmentCategory.HOMEWORK)
 
 
+def test_category_threshold_defaults_and_bounds(db):
+    lesson = AssignmentCategory.default()
+    assert lesson.fulfillment_threshold_percent == 30
+    lesson.fulfillment_threshold_percent = 1
+    lesson.save()
+    assert AssignmentCategory.default().fulfillment_threshold_percent == 1
+    category = AssignmentCategoryFactory(code='custom')
+    assert category.fulfillment_threshold_percent == 100
+    for invalid in [0, 101]:
+        category.fulfillment_threshold_percent = invalid
+        with pytest.raises(ValidationError) as error:
+            category.full_clean()
+        assert 'fulfillment_threshold_percent' in error.value.message_dict
+        with pytest.raises(IntegrityError), transaction.atomic():
+            AssignmentCategory.objects.filter(pk=category.pk).update(fulfillment_threshold_percent=invalid)
+
+
 # ── Categories ──
 
 def test_ac1_admin_added_category_is_shared_by_every_school(
@@ -52,10 +69,11 @@ def test_ac1_admin_added_category_is_shared_by_every_school(
 ):
     response = admin_client.post(
         reverse('admin:home_assignmentcategory_add'),
-        {'code': 'project', 'name_en': 'Project', 'name_ru': 'Проект', 'name_kk': 'Жоба'},
+        {'code': 'project', 'name_en': 'Project', 'name_ru': 'Проект', 'name_kk': 'Жоба',
+         'fulfillment_threshold_percent': 75},
     )
     assert response.status_code == 302
-    assert AssignmentCategory.objects.filter(code='project').exists()
+    assert AssignmentCategory.objects.get(code='project').fulfillment_threshold_percent == 75
 
     with school_scope(SchoolFactory(slug='school_b')):
         teacher_b = TeacherFactory()
@@ -119,11 +137,13 @@ def test_ac3_homework_category_cannot_be_deleted_or_recoded(admin_client):
 
     admin_client.post(
         reverse('admin:home_assignmentcategory_change', args=[category.pk]),
-        {'code': 'chores', 'name_en': 'Homework tasks', 'name_ru': 'Домашка', 'name_kk': 'Үй тапсырмасы'},
+        {'code': 'chores', 'name_en': 'Homework tasks', 'name_ru': 'Домашка', 'name_kk': 'Үй тапсырмасы',
+         'fulfillment_threshold_percent': 45},
     )
     category.refresh_from_db()
     assert category.code == AssignmentCategory.HOMEWORK
     assert category.name_en == 'Homework tasks'
+    assert category.fulfillment_threshold_percent == 45
 
 
 def test_ac5_category_is_a_code_on_the_wire_and_filters_by_code(

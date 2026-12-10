@@ -122,6 +122,7 @@ def test_offering_batch_creates_updates_clears_and_retries(slot, authenticated_c
 def test_clearing_last_mark_removes_session_from_teacher_completions(slot, authenticated_client, admin_user):
     monday = datetime.date(2023, 1, 2)
     year = slot.class_group.academic_year
+    Enrollment.objects.filter(student=slot.student, class_group=slot.class_group).update(start_date=monday)
     year.q1_start = year.q1_end = monday
     year.save()
     url = reverse('lesson-api:offering-attendance-bulk', args=[slot.offering.pk])
