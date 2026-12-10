@@ -826,6 +826,23 @@ class ScheduleAttendanceSerializer(serializers.ModelSerializer):
         read_only_fields = ['session', 'created_at', 'marked_by', 'updated_at']
 
 
+class OfferingAttendanceMarkSerializer(serializers.Serializer):
+    session = serializers.IntegerField(min_value=1)
+    student = serializers.IntegerField(min_value=1)
+    status = serializers.ChoiceField(choices=ScheduleAttendance.ATTENDANCE_CHOICES, allow_null=True)
+    id = serializers.IntegerField(read_only=True, allow_null=True)
+
+
+class OfferingAttendanceBatchSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    marks = OfferingAttendanceMarkSerializer(many=True, allow_empty=False)
+
+    def validate_marks(self, marks):
+        if len({(mark['session'], mark['student']) for mark in marks}) != len(marks):
+            raise serializers.ValidationError('Each student may appear only once per session.')
+        return marks
+
+
 class ScheduleAttendanceWriteSerializer(serializers.ModelSerializer):
     student = ScopedPrimaryKeyRelatedField(Student, select_related=('user',))
 
