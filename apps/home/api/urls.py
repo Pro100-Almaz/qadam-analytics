@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.home.api import views
+from apps.home.api.views import admin_analytics
 from apps.home.api.views.teacher_statistics import TeacherStatisticsAPIView
 from apps.home.api.views.homeroom_records import HomeroomClassList, HomeroomOfferings, HomeroomRecords
 from apps.home.api.views.parent_directory import ParentDirectory, ParentProfile
@@ -12,6 +13,10 @@ urlpatterns = [
     path('dashboard/stats/', views.DashboardStatsAPIView.as_view(), name='dashboard-stats'),
     path('dashboard/teacher-workload/', views.TeacherWorkloadAPIView.as_view(), name='teacher-workload'),
 
+    path('analytics/admin/teacher-fill/', admin_analytics.TeacherFillRates.as_view(), name='analytics-teacher-fill'),
+    path('analytics/admin/student-attendance/', admin_analytics.StudentAttendance.as_view(), name='analytics-student-attendance'),
+    path('analytics/admin/assignment-results/', admin_analytics.AssignmentResults.as_view(), name='analytics-assignment-results'),
+    path('analytics/admin/teaching-workload/', admin_analytics.TeachingWorkload.as_view(), name='analytics-teaching-workload'),
     # Academic years & class groups
     path('academic-years/', views.AcademicYearListAPIView.as_view(), name='academic-years'),
     path('class-groups/', views.ClassGroupListAPIView.as_view(), name='class-groups'),

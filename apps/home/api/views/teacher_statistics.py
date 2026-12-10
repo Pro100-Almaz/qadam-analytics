@@ -47,23 +47,28 @@ def roster_on(enrollments, day):
     }
 
 
-def count_attendance(rows, pairs, year, today, enrollments):
+def session_window(year, quarter, weekday, today):
+    start = getattr(year, f'q{quarter}_start')
+    end = getattr(year, f'q{quarter}_end')
+    if not start or not end or end < start:
+        return None
+    return start + timedelta(days=(weekday - start.weekday()) % 7), min(end, today)
+
+
+def count_attendance(metrics, year, today, enrollments):
     sessions = ScheduleSession.objects.filter(
-        schedule__offering_id__in=rows, schedule__is_deleted=False,
+        schedule__offering_id__in=enrollments, schedule__is_deleted=False,
     ).values_list('id', 'schedule__offering_id', 'schedule__quarter', 'weekday')
     windows = {}
     for session, offering, quarter, weekday in sessions:
-        if (offering, quarter) not in pairs:
+        pair = (offering, quarter)
+        if pair not in metrics:
             continue
-        start = getattr(year, f'q{quarter}_start')
-        end = getattr(year, f'q{quarter}_end')
-        if not start or not end or end < start:
-            rows[offering]['attendance']['missing_dates'] = True
-            continue
-        first = start + timedelta(days=(weekday - start.weekday()) % 7)
-        last = min(end, today)
-        if first <= last:
-            windows[session] = (offering, first, last)
+        window = session_window(year, quarter, weekday, today)
+        if window is None:
+            metrics[pair]['attendance']['missing_dates'] = True
+        elif window[0] <= window[1]:
+            windows[session] = (pair, *window)
 
     if not windows:
         return
@@ -76,10 +81,10 @@ def count_attendance(rows, pairs, year, today, enrollments):
     for session, day, student in marks.iterator():
         marked_students[session, day].add(student)
 
-    for session, (offering, day, last) in windows.items():
-        metric = rows[offering]['attendance']
+    for session, (pair, day, last) in windows.items():
+        metric = metrics[pair]['attendance']
         while day <= last:
-            roster = roster_on(enrollments[offering], day)
+            roster = roster_on(enrollments[pair[0]], day)
             if roster:
                 metric['available'] += 1
                 if roster.issubset(marked_students.get((session, day), ())):
@@ -87,9 +92,9 @@ def count_attendance(rows, pairs, year, today, enrollments):
             day += timedelta(weeks=1)
 
 
-def count_grading(rows, pairs, today, enrollments, category):
+def count_grading(metrics, today, enrollments, category):
     assignments = SubjectAssignment.objects.filter(
-        offering_id__in=rows, date__lte=today, max_grade__isnull=False, is_active=True,
+        offering_id__in=enrollments, date__lte=today, max_grade__isnull=False, is_active=True,
     )
     if category:
         assignments = assignments.filter(category=category)
@@ -97,22 +102,54 @@ def count_grading(rows, pairs, today, enrollments, category):
     for pk, offering, quarter, day, threshold in assignments.values_list(
         'id', 'offering_id', 'quarter', 'date', 'category__fulfillment_threshold_percent',
     ):
-        if (offering, quarter) in pairs:
-            eligible[pk] = (offering, day, threshold)
+        if (offering, quarter) in metrics:
+            eligible[pk] = ((offering, quarter), day, threshold)
 
     graded_students = defaultdict(set)
     grades = SubjectGrade.objects.filter(assignment_id__in=eligible, grade__isnull=False)
     for assignment, student in grades.order_by().values_list('assignment_id', 'student_id').iterator():
         graded_students[assignment].add(student)
 
-    for assignment, (offering, day, threshold) in eligible.items():
-        roster = roster_on(enrollments[offering], day)
+    for assignment, (pair, day, threshold) in eligible.items():
+        roster = roster_on(enrollments[pair[0]], day)
         if roster:
-            metric = rows[offering]['grading']
+            metric = metrics[pair]['grading']
             metric['available'] += 1
             graded = roster.intersection(graded_students.get(assignment, ()))
             if len(graded) * 100 >= len(roster) * threshold:
                 metric['completed'] += 1
+
+
+def teaching_links(year, quarter):
+    if year is None:
+        return TeachingAssignment.objects.none()
+    links = TeachingAssignment.objects.filter(
+        offering__class_group__academic_year=year, quarter__isnull=False,
+        offering__is_deleted=False, offering__class_group__is_deleted=False,
+    ).select_related('offering__subject', 'offering__class_group__grade_level')
+    return links.filter(quarter=quarter) if quarter else links
+
+
+def empty_metrics():
+    return {'attendance': counts(), 'grading': counts()}
+
+
+def add_metrics(total, part):
+    for key, metric in part.items():
+        total[key]['available'] += metric['available']
+        total[key]['completed'] += metric['completed']
+        total[key]['missing_dates'] |= metric['missing_dates']
+
+
+def offering_quarter_metrics(links, year, category):
+    metrics = {(link.offering_id, link.quarter): empty_metrics() for link in links}
+    if metrics:
+        groups = {link.offering_id: link.offering.class_group_id for link in links}
+        enrollments = load_enrollments(groups, year.q1_start)
+        today = timezone.localdate()
+        count_attendance(metrics, year, today, enrollments)
+        count_grading(metrics, today, enrollments, category)
+    return metrics
 
 
 class TeacherStatisticsAPIView(APIView):
@@ -123,38 +160,20 @@ class TeacherStatisticsAPIView(APIView):
         filters = StatisticsFilters(data=request.query_params)
         filters.is_valid(raise_exception=True)
         year = AcademicYear.objects.filter(school_id=request.user.school_id, is_active=True).first()
-        links = TeachingAssignment.objects.filter(
-            teacher=teacher, offering__class_group__academic_year=year, quarter__isnull=False,
-            offering__is_deleted=False, offering__class_group__is_deleted=False,
-        ).select_related('offering__subject', 'offering__class_group__grade_level')
-        if 'quarter' in filters.validated_data:
-            links = links.filter(quarter=filters.validated_data['quarter'])
+        links = teaching_links(year, filters.validated_data.get('quarter')).filter(teacher=teacher)
+        metrics = offering_quarter_metrics(links, year, filters.validated_data.get('category'))
         rows = {}
-        pairs = set()
-        offering_groups = {}
-        if year is None:
-            links = links.none()
+        overall = empty_metrics()
         for link in links:
             offering = link.offering
-            offering_groups[offering.pk] = offering.class_group_id
-            pairs.add((offering.pk, link.quarter))
-            rows[offering.pk] = {
-                'id': offering.pk, 'subject': offering.subject.name, 'class_group': offering.class_group.short_name,
-                'attendance': counts(), 'grading': counts(),
-            }
-        today = timezone.localdate()
-        enrollments = load_enrollments(offering_groups, year.q1_start if year else None)
-        count_attendance(rows, pairs, year, today, enrollments)
-        count_grading(rows, pairs, today, enrollments, filters.validated_data.get('category'))
-        overall = {}
-        for key in ('attendance', 'grading'):
-            metrics = [row[key] for row in rows.values()]
-            overall[key] = {
-                'available': sum(m['available'] for m in metrics),
-                'completed': sum(m['completed'] for m in metrics),
-                'missing_dates': any(m['missing_dates'] for m in metrics),
-                'unknown_author': False,
-            }
+            if offering.pk not in rows:
+                rows[offering.pk] = {
+                    'id': offering.pk, 'subject': offering.subject.name,
+                    'class_group': offering.class_group.short_name, **empty_metrics(),
+                }
+            part = metrics[offering.pk, link.quarter]
+            add_metrics(rows[offering.pk], part)
+            add_metrics(overall, part)
         return Response({
             'year': year.year if year else None, 'overall': overall,
             'rows': sorted(rows.values(), key=lambda row: (row['subject'], row['class_group'], row['id'])),
