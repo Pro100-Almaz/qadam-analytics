@@ -14,6 +14,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from apps.authentication.activity import record_activity
 from apps.home.models import HomeroomTeacherAssignment
 from core.factories import (
     AdminUserFactory, ClassGroupFactory, EnrollmentFactory, ParentFactory,
@@ -200,10 +201,14 @@ def test_ac8_anonymous_is_401(world, api_client):
 
 
 def test_ac9_query_count_does_not_grow_with_assignments(world, authenticated_client):
-    client = authenticated_client(world['teacher'].user)
+    user = world['teacher'].user
+    # Keep the first request's last-seen write outside the query comparison.
+    record_activity(user)
+    client = authenticated_client(user)
 
     with CaptureQueriesContext(connection) as before:
-        client.get(url_for(world['offering']))
+        response = client.get(url_for(world['offering']))
+    assert response.data['count'] == 3
 
     for _ in range(5):
         extra = SubjectAssignmentFactory(offering=world['offering'])

@@ -27,6 +27,7 @@ cross-school access is an explicit `all_schools()` in code.
 from rest_framework.authentication import SessionAuthentication
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from apps.authentication.activity import record_activity
 from apps.authentication.active_role import resolve_active_role
 from apps.authentication.school_cache import uuid_for_school_pk
 from core.tenancy import set_active_school
@@ -40,6 +41,8 @@ class SchoolScopedJWTAuthentication(JWTAuthentication):
         user, token = result                     # get_user() already loaded the row
         set_active_school(resolve_scope(user, token.get('school_uuid')))
         resolve_active_role(request, user)
+        if request.query_params.get("background") != "1":
+            record_activity(user)
         return user, token
 
 
@@ -52,6 +55,8 @@ class ActiveRoleSessionAuthentication(SessionAuthentication):
             return None
         user, auth = result
         resolve_active_role(request, user)
+        if request.query_params.get("background") != "1":
+            record_activity(user)
         return user, auth
 
 

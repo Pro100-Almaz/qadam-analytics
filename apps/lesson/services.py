@@ -312,6 +312,34 @@ def record_attendance(session, student, date, attendance_status, user):
     )
 
 
+@transaction.atomic
+def save_attendance_marks(sessions, students, date, marks, user):
+    """Commit one offering's edits together. Lock overlapping slots in a consistent order."""
+    results = []
+    rows = ScheduleAttendance.objects.select_for_update(of=('self',))
+    for mark in sorted(marks, key=lambda item: (item['session'], item['student'])):
+        session = sessions[mark['session']]
+        student = students[mark['student']]
+        status = mark['status']
+        if status is None:
+            row = rows.filter(session=session, student=student, date=date).first()
+            if row is not None:
+                row.delete(user=user)
+            row_id = None
+        else:
+            row, _ = rows.get_or_create(
+                session=session, student=student, date=date,
+                defaults={'status': status, 'marked_by': user},
+            )
+            if row.status != status:
+                row.status = status
+                row.marked_by = user
+                row.save(update_fields=['status', 'marked_by', 'updated_at'])
+            row_id = row.pk
+        results.append({**mark, 'id': row_id})
+    return results
+
+
 def build_other_sessions_map(schedules):
     """
     Build {schedule_id: [ScheduleSession, ...]} of the rest of the class group's

@@ -789,11 +789,21 @@ class AssignmentCategory(models.Model):
 
     code = models.SlugField(max_length=50, unique=True)
     name = models.CharField(max_length=100)
+    fulfillment_threshold_percent = models.PositiveSmallIntegerField(
+        default=100, validators=[MinValueValidator(1), MaxValueValidator(100)],
+        help_text="Minimum percentage of enrolled students with a grade for an assignment to count as filled.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['name']
         verbose_name_plural = 'assignment categories'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(fulfillment_threshold_percent__range=(1, 100)),
+                name='category_fulfillment_percent_1_to_100',
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -801,9 +811,10 @@ class AssignmentCategory(models.Model):
     @classmethod
     def builtin(cls, code):
         """A category the code base relies on, recreated if it went missing."""
-        category, _ = cls.objects.get_or_create(
-            code=code, defaults=cls.BUILTIN_NAMES[code],
-        )
+        defaults = cls.BUILTIN_NAMES[code].copy()
+        if code == cls.DEFAULT:
+            defaults['fulfillment_threshold_percent'] = 30
+        category, _ = cls.objects.get_or_create(code=code, defaults=defaults)
         return category
 
     @classmethod

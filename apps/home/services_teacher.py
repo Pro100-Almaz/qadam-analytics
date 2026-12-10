@@ -119,17 +119,7 @@ def get_homeroom_dashboard(teacher, *, quarter=None):
 
     students = [e.student for e in enrollments]
 
-    teaching_assignments = TeachingAssignment.objects.select_related(
-        'teacher__user',
-    ).order_by('id')
-    if quarter is not None:
-        teaching_assignments = teaching_assignments.filter(quarter=quarter)
-
-    offerings = list(SubjectOffering.objects.filter(
-        class_group=cg, class_group__academic_year=year,
-    ).select_related('subject').prefetch_related(
-        Prefetch('teaching_assignments', queryset=teaching_assignments),
-    ).order_by('subject__name', 'id'))
+    offerings = homeroom_offerings(cg, quarter=quarter)
 
     lessons = Lesson.objects.filter(offering__in=offerings)
     if quarter is not None:
@@ -195,12 +185,26 @@ def get_homeroom_dashboard(teacher, *, quarter=None):
         'academic_year': str(year),
         'student_count': len(students),
         'subject_count': len(offerings),
-        'offerings': [_homeroom_offering_payload(o) for o in offerings],
+        'offerings': [homeroom_offering_payload(o) for o in offerings],
         'students': students_data,
     }
 
 
-def _homeroom_offering_payload(offering):
+def homeroom_offerings(class_group, *, quarter=None):
+    teaching_assignments = TeachingAssignment.objects.select_related(
+        'teacher__user',
+    ).order_by('id')
+    if quarter is not None:
+        teaching_assignments = teaching_assignments.filter(quarter=quarter)
+
+    return list(SubjectOffering.objects.filter(
+        class_group=class_group,
+    ).select_related('subject').prefetch_related(
+        Prefetch('teaching_assignments', queryset=teaching_assignments),
+    ).order_by('subject__name', 'id'))
+
+
+def homeroom_offering_payload(offering):
     return {
         'id': offering.id,
         'subject_id': offering.subject_id,

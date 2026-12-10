@@ -172,6 +172,11 @@ urlpatterns = [
     ),
 
     # ── Attendance ──
+    path(
+        'offerings/<int:offering_id>/attendance/bulk/',
+        attendance_views.OfferingAttendanceBulkAPIView.as_view(),
+        name='offering-attendance-bulk',
+    ),
     # GET  /api/v1/schedule-sessions/<session_id>/attendance/  filters: date,
     #                                   date_from, date_to, student, status
     # POST /api/v1/schedule-sessions/<session_id>/attendance/  record attendance

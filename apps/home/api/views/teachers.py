@@ -12,6 +12,7 @@ from apps.home.api.permissions import (
 )
 from core.error_messages import NO_ACCESS_TEACHER
 from apps.home.api.serializers import (
+    AdminTeacherListSerializer,
     TeacherListSerializer,
     TeacherDetailSerializer,
     TeacherProfileUpdateSerializer,
@@ -21,6 +22,11 @@ from apps.home.api.serializers import (
 class TeacherListAPIView(ListAPIView):
     serializer_class = TeacherListSerializer
     permission_classes = [IsAuthenticated, IsTeacherAdminOrSupervisor]
+
+    def get_serializer_class(self):
+        if self.request.user.is_authenticated and is_admin_role(self.request.user):
+            return AdminTeacherListSerializer
+        return super().get_serializer_class()
 
     def get_queryset(self):
         return Teacher.objects.select_related('user').order_by(

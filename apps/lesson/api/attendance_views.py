@@ -33,13 +33,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.authentication.models import Parent, Student, Teacher
-from apps.home.models import ClassGroupCollection, Enrollment, TeachingAssignment
+from apps.home.models import ClassGroupCollection, Enrollment, SubjectOffering, TeachingAssignment
 from apps.lesson.api.analytics_common import bool_param
 from apps.lesson.models import ScheduleAttendance, ScheduleSession, SubjectSchedule
 from core.error_messages import (
     ATTENDANCE_ALREADY_RECORDED, NO_PERMISSION, OWN_OFFERINGS_ONLY,
 )
-from apps.lesson.services import build_other_sessions_map, record_attendance
+from apps.lesson.services import build_other_sessions_map, record_attendance, save_attendance_marks
 from core.permissions import (
     IsNotStudent,
     IsTeacherAdminOrSupervisor,
@@ -50,6 +50,8 @@ from core.permissions import (
 )
 
 from apps.lesson.api.serializers import (
+    OfferingAttendanceBatchSerializer,
+    OfferingAttendanceMarkSerializer,
     ScheduleAttendanceSerializer,
     ScheduleAttendanceWriteSerializer,
     ScheduleSessionSerializer,
@@ -716,6 +718,44 @@ class ScheduleSessionDetailAPIView(APIView):
 
 
 # ── Attendance ──
+
+class OfferingAttendanceBulkAPIView(APIView):
+    permission_classes = [IsAuthenticated, IsTeacherAdminOrSupervisor]
+
+    @extend_schema(
+        request=OfferingAttendanceBatchSerializer,
+        responses=OfferingAttendanceMarkSerializer(many=True),
+    )
+    def post(self, request, offering_id):
+        offering = get_object_or_404(SubjectOffering, pk=offering_id)
+        serializer = OfferingAttendanceBatchSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        marks = serializer.validated_data['marks']
+        session_ids = {mark['session'] for mark in marks}
+        sessions = ScheduleSession.objects.select_related('schedule__offering').filter(
+            schedule__offering=offering, schedule__is_deleted=False,
+        ).in_bulk(session_ids)
+        if sessions.keys() != session_ids:
+            return Response({'marks': ['Unknown session for this offering.']}, status=status.HTTP_400_BAD_REQUEST)
+        schedules = {session.schedule_id: session.schedule for session in sessions.values()}
+        if any(not can_manage_schedule(request.user, schedule) for schedule in schedules.values()):
+            return Response({'detail': OWN_OFFERINGS_ONLY}, status=status.HTTP_403_FORBIDDEN)
+
+        student_ids = {mark['student'] for mark in marks}
+        students = Student.objects.select_related('user').filter(
+            enrollments__class_group_id=offering.class_group_id,
+            enrollments__class_group__academic_year_id=offering.academic_year_id,
+            enrollments__status='active', enrollments__is_deleted=False,
+        ).in_bulk(student_ids)
+        if students.keys() != student_ids:
+            return Response(
+                {'marks': ['A student is not enrolled in this class group.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        result = save_attendance_marks(sessions, students, serializer.validated_data['date'], marks, request.user)
+        return Response(result)
+
 
 class ScheduleAttendanceListCreateAPIView(APIView):
     """

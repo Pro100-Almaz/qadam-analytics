@@ -1,6 +1,10 @@
 from django.urls import path
 
 from apps.home.api import views
+from apps.home.api.views import admin_analytics
+from apps.home.api.views.teacher_statistics import TeacherStatisticsAPIView
+from apps.home.api.views.homeroom_records import HomeroomClassList, HomeroomOfferings, HomeroomRecords
+from apps.home.api.views.parent_directory import ParentDirectory, ParentProfile
 
 app_name = 'home-api'
 
@@ -9,6 +13,10 @@ urlpatterns = [
     path('dashboard/stats/', views.DashboardStatsAPIView.as_view(), name='dashboard-stats'),
     path('dashboard/teacher-workload/', views.TeacherWorkloadAPIView.as_view(), name='teacher-workload'),
 
+    path('analytics/admin/teacher-fill/', admin_analytics.TeacherFillRates.as_view(), name='analytics-teacher-fill'),
+    path('analytics/admin/student-attendance/', admin_analytics.StudentAttendance.as_view(), name='analytics-student-attendance'),
+    path('analytics/admin/assignment-results/', admin_analytics.AssignmentResults.as_view(), name='analytics-assignment-results'),
+    path('analytics/admin/teaching-workload/', admin_analytics.TeachingWorkload.as_view(), name='analytics-teaching-workload'),
     # Academic years & class groups
     path('academic-years/', views.AcademicYearListAPIView.as_view(), name='academic-years'),
     path('class-groups/', views.ClassGroupListAPIView.as_view(), name='class-groups'),
@@ -66,6 +74,7 @@ urlpatterns = [
     # Teachers
     path('teachers/', views.TeacherListAPIView.as_view(), name='teacher-list'),
     path('teachers/<int:pk>/', views.TeacherDetailAPIView.as_view(), name='teacher-detail'),
+    path('teachers/<int:pk>/statistics/', TeacherStatisticsAPIView.as_view(), name='teacher-statistics'),
     path('teachers/<int:pk>/update/', views.TeacherProfileUpdateAPIView.as_view(), name='teacher-update'),
     path('parent/teachers/', views.ParentTeacherListAPIView.as_view(), name='parent-teacher-list'),
 
@@ -83,6 +92,9 @@ urlpatterns = [
 
     # Enrollments
     path('enrollments/', views.EnrollmentListAPIView.as_view(), name='enrollment-list'),
+
+    path('parents/', ParentDirectory.as_view(), name='parent-directory'),
+    path('parents/<int:user_id>/', ParentProfile.as_view(), name='parent-profile'),
 
     # Parent self-service
     path('parents/me/children/', views.ParentChildrenListAPIView.as_view(), name='parent-children'),
@@ -201,6 +213,9 @@ urlpatterns = [
     path('teacher/offerings/', views.TeacherOfferingListAPIView.as_view(), name='teacher-offering-list'),
     # GET /api/v1/homeroom/my-class/  the caller's homeroom class: students
     #     with cross-subject grades, and the class's offerings (spec 0012)
+    path('homeroom/my-classes/', HomeroomClassList.as_view(), name='homeroom-classes'),
+    path('homeroom/my-classes/<int:pk>/offerings/', HomeroomOfferings.as_view(), name='homeroom-offerings'),
+    path('homeroom/my-classes/<int:pk>/records/', HomeroomRecords.as_view(), name='homeroom-records'),
     path('homeroom/my-class/', views.HomeroomMyClassAPIView.as_view(), name='homeroom-my-class'),
     path('teacher/psychologist/', views.PsychologistDashboardAPIView.as_view(), name='psychologist-dashboard'),
     path(

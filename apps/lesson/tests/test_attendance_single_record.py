@@ -87,6 +87,76 @@ def mark(student, status, date=DAY):
     return {'student': student.id, 'date': date.isoformat(), 'status': status}
 
 
+def test_offering_batch_creates_updates_clears_and_retries(slot, authenticated_client, admin_user):
+    later = ScheduleSessionFactory(schedule=slot.session.schedule, time_start='13:00', time_end='14:00')
+    other = StudentFactory()
+    untouched = StudentFactory()
+    for student in (other, untouched):
+        Enrollment.enroll_student(student, slot.class_group)
+    corrected = ScheduleAttendanceFactory(session=slot.session, student=slot.student, date=DAY, status='absent')
+    cleared = ScheduleAttendanceFactory(session=later, student=other, date=DAY)
+    url = reverse('lesson-api:offering-attendance-bulk', args=[slot.offering.pk])
+    marks = [
+        {'session': slot.session.pk, 'student': slot.student.pk, 'status': 'present'},
+        {'session': later.pk, 'student': slot.student.pk, 'status': 'absent'},
+        {'session': later.pk, 'student': other.pk, 'status': None},
+    ]
+    payload = {'date': DAY.isoformat(), 'marks': marks}
+    response = authenticated_client(slot.teacher.user).post(url, payload, format='json')
+    assert response.status_code == 200, response.data
+    by_slot = {(m['session'], m['student']): m for m in response.data}
+    assert by_slot[slot.session.pk, slot.student.pk] == {**marks[0], 'id': corrected.pk}
+    assert by_slot[later.pk, other.pk] == {**marks[2], 'id': None}
+    rows = ScheduleAttendance.objects.filter(session__schedule=slot.session.schedule, date=DAY)
+    before = list(rows.order_by('pk').values_list('pk', 'status', 'marked_by_id', 'updated_at'))
+    assert [row[1] for row in before] == ['present', 'absent']
+    assert all(row[2] == slot.teacher.user_id for row in before)
+    cleared.refresh_from_db()
+    assert cleared.is_deleted and cleared.deleted_by_id == slot.teacher.user_id
+
+    retry = authenticated_client(admin_user).post(url, payload, format='json')
+    assert retry.status_code == 200 and retry.data == response.data
+    assert list(rows.order_by('pk').values_list('pk', 'status', 'marked_by_id', 'updated_at')) == before
+
+
+def test_clearing_last_mark_removes_session_from_teacher_completions(slot, authenticated_client, admin_user):
+    monday = datetime.date(2023, 1, 2)
+    year = slot.class_group.academic_year
+    Enrollment.objects.filter(student=slot.student, class_group=slot.class_group).update(start_date=monday)
+    year.q1_start = year.q1_end = monday
+    year.save()
+    url = reverse('lesson-api:offering-attendance-bulk', args=[slot.offering.pk])
+    stats = reverse('home-api:teacher-statistics', args=[slot.teacher.user_id])
+    mark = {'session': slot.session.pk, 'student': slot.student.pk, 'status': 'absent'}
+    for attendance_status, expected in [('absent', 1), (None, 0)]:
+        payload = {'date': monday.isoformat(), 'marks': [{**mark, 'status': attendance_status}]}
+        assert authenticated_client(slot.teacher.user).post(url, payload, format='json').status_code == 200
+        metrics = authenticated_client(admin_user).get(stats).data['overall']['attendance']
+        assert (metrics['completed'], metrics['available']) == (expected, 1)
+
+
+@pytest.mark.parametrize('invalid', ['offering', 'enrollment', 'duplicate', 'status', 'permission'])
+def test_offering_batch_rejects_whole_batch(slot, authenticated_client, invalid):
+    url = reverse('lesson-api:offering-attendance-bulk', args=[slot.offering.pk])
+    valid = {'session': slot.session.pk, 'student': slot.student.pk, 'status': 'present'}
+    invalid_mark = valid.copy()
+    if invalid == 'offering':
+        invalid_mark['session'] = ScheduleSessionFactory().pk
+    elif invalid == 'enrollment':
+        invalid_mark['student'] = StudentFactory().pk
+    elif invalid == 'status':
+        invalid_mark['status'] = 'late'
+    elif invalid == 'permission':
+        # Same offering, but the teacher only has rights on the original quarter.
+        schedule = SubjectScheduleFactory(offering=slot.offering, quarter=2)
+        invalid_mark['session'] = ScheduleSessionFactory(schedule=schedule).pk
+    response = authenticated_client(slot.teacher.user).post(
+        url, {'date': DAY.isoformat(), 'marks': [valid, invalid_mark]}, format='json',
+    )
+    assert response.status_code == (403 if invalid == 'permission' else 400), response.data
+    assert not ScheduleAttendance.objects.filter(session=slot.session, date=DAY).exists()
+
+
 @pytest.mark.django_db
 def test_ac2_post_to_recorded_slot_updates_it_and_returns_200(slot, authenticated_client):
     existing = ScheduleAttendanceFactory(

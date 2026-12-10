@@ -17,7 +17,7 @@ from apps.home.models import (
 from apps.home.services import build_student_overview, get_students_for_role
 from core.permissions import (
     can_access_student, can_view_student, can_view_student_overview,
-    IsPsychologist, CanModifyStudent,
+    IsPsychologist, CanModifyStudent, is_admin_role,
 )
 from core.pagination import StudentListPagination
 from core.error_messages import NO_ACCESS_STUDENT, STUDENT_NOT_FOUND
@@ -26,6 +26,7 @@ from apps.home.api.permissions import (
     IsTeacherAdminOrSupervisor, IsStudent,
 )
 from apps.home.api.serializers import (
+    AdminStudentListSerializer,
     StudentListSerializer,
     StudentDetailSerializer,
     StudentProfileUpdateSerializer,
@@ -42,6 +43,11 @@ from apps.home.api.serializers import (
 class StudentListAPIView(ListAPIView):
     serializer_class = StudentListSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_serializer_class(self):
+        if self.request.user.is_authenticated and is_admin_role(self.request.user):
+            return AdminStudentListSerializer
+        return super().get_serializer_class()
 
     def get_queryset(self):
         return get_students_for_role(

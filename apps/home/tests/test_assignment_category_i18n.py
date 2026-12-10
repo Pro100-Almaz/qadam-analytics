@@ -52,7 +52,8 @@ def names(response):
 
 def test_ac1_admin_must_enter_every_language(admin_client):
     for missing in ('name_en', 'name_ru', 'name_kk'):
-        data = {'code': 'project', 'name_en': 'Project', 'name_ru': 'Проект', 'name_kk': 'Жоба'}
+        data = {'code': 'project', 'name_en': 'Project', 'name_ru': 'Проект', 'name_kk': 'Жоба',
+                'fulfillment_threshold_percent': 100}
         data[missing] = ''
 
         response = admin_client.post(reverse('admin:home_assignmentcategory_add'), data)
@@ -63,6 +64,7 @@ def test_ac1_admin_must_enter_every_language(admin_client):
 
     response = admin_client.post(reverse('admin:home_assignmentcategory_add'), {
         'code': 'project', 'name_en': 'Project', 'name_ru': 'Проект', 'name_kk': 'Жоба',
+        'fulfillment_threshold_percent': 100,
     })
     assert response.status_code == 302
     category = AssignmentCategory.objects.get(code='project')
